@@ -1,0 +1,52 @@
+name: Package and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Lua 5.4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+      - name: Check Lua syntax and run regression tests
+        run: |
+          luac5.4 -p Mods/DumpsterMultiplayer/scripts/*.lua tests/lobby.lua
+          lua5.4 tests/lobby.lua
+      - name: Package the installable ZIP
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'DumpsterMultiplayer.zip'
+          Compress-Archive -Path 'Mods/DumpsterMultiplayer', 'README.md', 'LICENSE' -DestinationPath $archive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DumpsterMultiplayer
+          path: ${{ runner.temp }}/DumpsterMultiplayer.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag' && !github.event.deleted
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DumpsterMultiplayer
+          path: release
+      - name: Publish the tested package to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes -- "$GITHUB_REF_NAME" release/DumpsterMultiplayer.zip

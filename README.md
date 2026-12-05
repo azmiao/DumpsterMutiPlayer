@@ -23,4 +23,6 @@ Mod 是 Lua 源码，无需编译。使用 [UE4SS Lua API](https://docs.ue4ss.co
 
 本地回归：从仓库根目录运行 `lua tests/lobby.lua`（Lua 5.4）。测试覆盖配置及建房流程，不连接 Steam/EOS。
 
+推送分支会运行 Lua 语法检查和回归测试，并在 GitHub Actions 的 **Artifacts** 生成安装包。发布新版本时，将 tag 指向要发布的提交，例如 `git tag v1.0.0 && git push origin v1.0.0`。tag 构建通过后，同一次构建生成的 `DumpsterMultiplayer.zip` 会发布到对应的 GitHub Release；解压后按上面的步骤安装 `DumpsterMultiplayer` 文件夹。
+
 [MIT 许可证](LICENSE)
