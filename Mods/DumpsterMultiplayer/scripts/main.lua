@@ -39,6 +39,41 @@ local function isMainMenu(object)
     return object:GetFullName():find(MAIN_MENU, 1, true) ~= nil
 end
 
+local function logNetworkTopology()
+    local world = UEHelpers.GetWorld()
+    if not valid(world) then
+        log("NET mode=unknown driver=unknown route=unknown (no active world)")
+        return
+    end
+
+    local kismet = UEHelpers.GetKismetSystemLibrary()
+    local mode
+    if kismet:IsStandalone(world) then
+        mode = "NM_Standalone"
+    elseif kismet:IsDedicatedServer(world) then
+        mode = "NM_DedicatedServer"
+    elseif kismet:IsServer(world) then
+        mode = "NM_ListenServer"
+    else
+        mode = "NM_Client"
+    end
+
+    local driver = world.NetDriver
+    if not valid(driver) then
+        log("NET mode=%s driver=none route=unknown world=%s", mode, world:GetFullName())
+        return
+    end
+
+    local eosP2P = driver.bIsUsingP2PSockets
+    local socketSetting = type(eosP2P) == "boolean" and (" eos_p2p_sockets=" .. tostring(eosP2P)) or ""
+    log("NET mode=%s driver=%s%s route=unknown world=%s",
+        mode, driver:GetClass():GetFullName(), socketSetting, world:GetFullName())
+end
+
+RegisterKeyBind(Key.F7, function()
+    ExecuteInGameThread(logNetworkTopology)
+end)
+
 local function clearHost(host)
     if activeHost ~= host then return end
     activeHost = nil
@@ -184,4 +219,4 @@ RegisterKeyBind(Key.F8, function()
     end)
 end)
 
-log("Ready: F8 hosts from the main menu, MaxPlayers=%d", maxPlayers)
+log("Ready: F8 hosts from the main menu, MaxPlayers=%d; F7 logs network topology", maxPlayers)
