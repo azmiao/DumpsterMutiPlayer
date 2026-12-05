@@ -11,6 +11,7 @@ end
 
 local function boot(configText)
     local game = { requests = {}, log = {}, timers = {} }
+    game.escapeTimers = {}
     game.world = object(mainMenu)
     game.instance = { IsValid = function() return true end, MaxPlayers = 4 }
     game.menu = {
@@ -41,6 +42,10 @@ local function boot(configText)
             }
         end,
         RegisterHook = function(path, fn)
+            if path == "/Game/BP/BP_GameState.BP_GameState_C:RaccoonsWinThisLevel" then
+                game.win = fn
+                return
+            end
             assert(path == "/Game/BP/Online/BP_OnlineManager.BP_OnlineManager_C:CreateLobby")
             if game.missingCreateLobby then error("CreateLobby not loaded") end
             game.createLobby = fn
@@ -56,8 +61,12 @@ local function boot(configText)
         end,
         ExecuteInGameThread = function(fn) fn() end,
         ExecuteInGameThreadWithDelay = function(delay, fn)
-            assert(delay == 30000)
-            table.insert(game.timers, fn)
+            if delay == 2000 then
+                table.insert(game.escapeTimers, fn)
+            else
+                assert(delay == 30000)
+                table.insert(game.timers, fn)
+            end
         end,
         RegisterInitGameStatePostHook = function(fn) game.init = fn end,
         print = function(message) table.insert(game.log, message) end,
@@ -66,10 +75,11 @@ local function boot(configText)
     return game
 end
 
-local function initializeMap(game, path, standalone)
+local function initializeMap(game, path, standalone, state)
     local mode = object(path .. ":PersistentLevel.GameMode")
     mode.standalone = standalone
     mode.GameSession = { IsValid = function() return true end, MaxPlayers = 4 }
+    mode.GameState = state
     game.init({ get = function() return mode end })
     return mode.GameSession.MaxPlayers
 end
@@ -138,4 +148,46 @@ retry.host()
 retry.timers[2]()
 assert(retry.instance.MaxPlayers == 16 and initializeMap(retry, mission) == 16, "an older timer must not reset a newer attempt")
 
-print("Lobby configuration, observed capacity, travel and asynchronous recovery: PASS")
+local diagnostics = boot()
+local state = object(mission)
+state.PlayerArray = { true, true, true, true, true }
+state.escaped = 0
+state.QueryEscapeProgress = function(self, escaped, total)
+    escaped.EscapedPlayers = self.escaped
+    if not self.missingTotal then total.TotalPlayers = #self.PlayerArray end
+end
+
+initializeMap(diagnostics, mission, false, state)
+assert(#diagnostics.escapeTimers == 0, "ordinary gameplay must not start diagnostics")
+diagnostics.host()
+initializeMap(diagnostics, mission, false, state)
+diagnostics.escapeTimers[1]()
+assert(logged(diagnostics, "ESCAPE escaped=0 total=5"), "zero escaped and the fifth player must be reported")
+local logCount = #diagnostics.log
+diagnostics.escapeTimers[2]()
+assert(#diagnostics.log == logCount, "unchanged counts must not repeat")
+state.escaped = 3
+diagnostics.escapeTimers[3]()
+assert(logged(diagnostics, "ESCAPE escaped=3 total=5"), "progress after an escape must be reported")
+diagnostics.win({ get = function() return object(mission) end })
+assert(not logged(diagnostics, "SETTLEMENT"), "another game state must not log this host's settlement")
+state.escaped = 4
+diagnostics.win({ get = function() return state end })
+assert(logged(diagnostics, "SETTLEMENT event=win player_states=5 escaped=4 total=5"), "win logs must use fresh counts, not the last poll")
+diagnostics.escapeTimers[4]()
+assert(#diagnostics.escapeTimers == 4, "polling must stop after settlement")
+
+initializeMap(diagnostics, mission, false, state)
+diagnostics.escapeTimers[5]()
+state.missingTotal = true
+diagnostics.win({ get = function() return state end })
+assert(logged(diagnostics, "SETTLEMENT event=win player_states=5 escaped=unknown total=unknown"), "missing output must not reuse stale counts")
+initializeMap(diagnostics, mission, false, state)
+initializeMap(diagnostics, mainMenu)
+local timerCount = #diagnostics.escapeTimers
+state.missingTotal = false
+state.escaped = 5
+diagnostics.escapeTimers[timerCount]()
+assert(#diagnostics.escapeTimers == timerCount and not logged(diagnostics, "ESCAPE escaped=5"), "travel must invalidate old samples")
+
+print("Lobby hosting, asynchronous recovery, escape and settlement diagnostics: PASS")
