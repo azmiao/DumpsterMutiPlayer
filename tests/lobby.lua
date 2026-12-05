@@ -37,7 +37,13 @@ local function boot(configText)
                 GetWorld = function() return game.world end,
                 GetGameInstance = function() return game.instance end,
                 GetKismetSystemLibrary = function()
-                    return { IsStandalone = function(_, mode) return mode.standalone end }
+                    return {
+                        IsStandalone = function(_, world) return world.standalone or world.netMode == "NM_Standalone" end,
+                        IsDedicatedServer = function(_, world) return world.netMode == "NM_DedicatedServer" end,
+                        IsServer = function(_, world)
+                            return world.netMode == "NM_ListenServer" or world.netMode == "NM_Standalone"
+                        end,
+                    }
                 end,
             }
         end,
@@ -50,10 +56,14 @@ local function boot(configText)
             if game.missingCreateLobby then error("CreateLobby not loaded") end
             game.createLobby = fn
         end,
-        Key = { F8 = 119 },
+        Key = { F7 = 118, F8 = 119 },
         RegisterKeyBind = function(key, fn)
-            assert(key == 119)
-            game.host = fn
+            if key == 118 then
+                game.inspectNetwork = fn
+            else
+                assert(key == 119)
+                game.host = fn
+            end
         end,
         FindFirstOf = function(class)
             assert(class == "MainMenu_V2_C")
@@ -190,4 +200,34 @@ state.escaped = 5
 diagnostics.escapeTimers[timerCount]()
 assert(#diagnostics.escapeTimers == timerCount and not logged(diagnostics, "ESCAPE escaped=5"), "travel must invalidate old samples")
 
-print("Lobby hosting, asynchronous recovery, escape and settlement diagnostics: PASS")
+local network = boot()
+network.world = nil
+network.inspectNetwork()
+assert(logged(network, "NET mode=unknown driver=unknown route=unknown"), "an unavailable world must not be classified")
+
+network.world = object(mainMenu)
+network.world.netMode = "NM_Standalone"
+network.inspectNetwork()
+assert(logged(network, "NET mode=NM_Standalone driver=none route=unknown"), "standalone mode must not be reported as a host")
+
+network.world = object(mission)
+network.world.netMode = "NM_ListenServer"
+local steam = "/Script/SteamSockets.SteamSocketsNetDriver"
+network.world.NetDriver = object(steam)
+network.world.NetDriver.GetClass = function() return object(steam) end
+network.inspectNetwork()
+assert(logged(network, "NET mode=NM_ListenServer driver=" .. steam .. " route=unknown"), "log the host mode and its active driver without inferring the route")
+
+network.world.netMode = "NM_Client"
+local eos = "/Script/SocketSubsystemEOS.NetDriverEOSBase"
+network.world.NetDriver.GetClass = function() return object(eos) end
+network.world.NetDriver.bIsUsingP2PSockets = true
+network.inspectNetwork()
+assert(logged(network, "NET mode=NM_Client driver=" .. eos .. " eos_p2p_sockets=true route=unknown"), "an unmodded-host connection must be diagnosable without running F8")
+
+network.world.netMode = "NM_DedicatedServer"
+network.world.NetDriver.bIsUsingP2PSockets = false
+network.inspectNetwork()
+assert(logged(network, "NET mode=NM_DedicatedServer driver=" .. eos .. " eos_p2p_sockets=false route=unknown"), "dedicated mode and an explicit false socket setting must be preserved")
+
+print("Lobby, escape, settlement and network topology regressions: PASS")
