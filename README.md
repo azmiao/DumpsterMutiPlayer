@@ -1,1 +1,26 @@
-# DumpsterMutiPlayer
+# DumpsterMultiplayer
+
+《[浣熊模拟器 / Dumpster Gang](https://store.steampowered.com/app/2870790)》Steam Windows 版的 UE4SS Lua Mod。原版支持 1–4 人；本 Mod 让房主按配置创建更大的房间，默认 **16 人，含房主**。
+
+## 安装与使用
+
+1. 退出游戏。若尚未安装 [RE-UE4SS v4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0)，按其 [安装文档](https://docs.ue4ss.com/installation-guide.html)把运行时安装到游戏目录下的 `RaccoonGame\Binaries\Win64`。已有 UE4SS 时不要覆盖现有配置。
+2. 把本仓库的 `Mods\DumpsterMultiplayer` 文件夹复制到 UE4SS 的 `Mods` 目录（通常是 `RaccoonGame\Binaries\Win64\ue4ss\Mods`）。在现有的 `Mods\mods.txt` 中加入 `DumpsterMultiplayer : 1`。如已装 `Raccoon8` 或 `RaccoonLobbyCap`，先禁用，避免同时修改房间容量或抢占 F8。
+3. 按需修改已安装的 `Mods\DumpsterMultiplayer\scripts\config.lua` 中的 `MaxPlayers`，再启动游戏。接受 **4–250** 的整数；`4` 表示原版容量，非法配置会禁用 Mod 并写入日志，不会静默改成其他人数。
+4. 从 Steam 启动游戏，停在主菜单按 **F8**。进入大厅后用游戏内的邀请或邀请码邀请朋友。按仅房主安装设计；原版「开始游戏 → 与好友游戏 → 创建」不是本 Mod 的建房入口。
+
+卸载只需退出游戏、移除 `DumpsterMultiplayer` 目录及其 `mods.txt` 条目，无需删除 UE4SS 或其他 Mod。
+
+## 自测
+
+- 先设 `MaxPlayers = 5`。查看 `UE4SS.log` 的 `[DumpsterMultiplayer]` 日志确认请求值；这不是建房成功的证明。再看游戏 `OnlineDebug.log` 的 `pub` 和 `MaxPlayers_s`（如果当前构建有输出），确认会话发布值。
+- 用原版客户端验证第 5 人是否能加入、满员后是否拒绝额外玩家，并一起跑一局，检查出生、任务、撤离、结算和返回大厅。高于 5 人按需逐步增加，实际性能以房主和队友实测为准。
+- **250 只是 [Steam 大厅 API](https://partner.steamgames.com/doc/api/ISteamMatchmaking#CreateLobby) 的上限**，不代表游戏或 EOS 能接受同样的人数。本 Mod 不修改任务数据、出生点或结算界面；这些内容可能仍按 4 人设计。
+
+## 开发
+
+Mod 是 Lua 源码，无需编译。使用 [UE4SS Lua API](https://docs.ue4ss.com/guides/creating-a-lua-mod.html)，F8 调用游戏原有的建房事件，房主切换地图时设置 Unreal `GameSession.MaxPlayers`。`OtherMods/` 中两个参考包实际都带有 Lua 脚本；它们只用于核对入口和字段，不随本 Mod 分发。
+
+本地回归：从仓库根目录运行 `lua tests/lobby.lua`（Lua 5.4）。测试覆盖配置及建房流程，不连接 Steam/EOS。
+
+[MIT 许可证](LICENSE)
