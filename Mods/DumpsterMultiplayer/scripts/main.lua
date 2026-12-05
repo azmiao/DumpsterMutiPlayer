@@ -24,9 +24,12 @@ end
 local UEHelpers = require("UEHelpers")
 local MAIN_MENU = "/Game/Maps/MainMenu."
 local CREATE_LOBBY = "/Game/BP/Online/BP_OnlineManager.BP_OnlineManager_C:CreateLobby"
+local WIN_LEVEL = "/Game/BP/BP_GameState.BP_GameState_C:RaccoonsWinThisLevel"
+local ESCAPE_SAMPLE_MS = 2000
 local HOST_TIMEOUT_MS = 30000
 local activeHost
 local lobbyHookRegistered = false
+local winHookRegistered = false
 
 local function valid(object)
     return object ~= nil and object:IsValid()
@@ -56,6 +59,59 @@ local function logLobbyCapacity(_, capacity)
     end
 end
 
+local function readEscape(sample)
+    local escaped, total = sample.escaped, sample.total
+    escaped.EscapedPlayers, total.TotalPlayers = nil, nil
+    local query, state = sample.query, sample.state
+    local ok, err = pcall(query, state, escaped, total, sample.extra)
+    if ok and type(escaped.EscapedPlayers) == "number" and type(total.TotalPlayers) == "number" then
+        return escaped.EscapedPlayers, total.TotalPlayers
+    end
+    if not sample.queryWarning then
+        sample.queryWarning = true
+        log("Cannot read escape progress: %s", ok and "missing player counts" or tostring(err))
+    end
+end
+
+local function logSettlement(context)
+    local sample = activeHost and activeHost.escape
+    if not sample or sample.finished or context:get() ~= sample.state then return end
+
+    sample.finished = true
+    local escaped, total = readEscape(sample)
+    local players = sample.state.PlayerArray
+    log("SETTLEMENT event=win player_states=%s escaped=%s total=%s",
+        players and tostring(#players) or "unknown", escaped or "unknown", total or "unknown")
+end
+
+local function startEscapeDiagnostics(host, state)
+    host.escape = nil
+    if not valid(state) then return end
+    local query = state.QueryEscapeProgress
+    if not query then return end
+
+    if not winHookRegistered then
+        local registered, err = pcall(RegisterHook, WIN_LEVEL, logSettlement)
+        winHookRegistered = registered
+        if not registered then
+            log("Cannot observe win settlement: %s", tostring(err))
+        end
+    end
+
+    local sample = { state = state, query = query, escaped = {}, total = {}, extra = {} }
+    host.escape = sample
+    local function poll()
+        if activeHost ~= host or host.escape ~= sample or sample.finished or not valid(state) then return end
+        local escaped, total = readEscape(sample)
+        if escaped and (escaped ~= sample.lastEscaped or total ~= sample.lastTotal) then
+            sample.lastEscaped, sample.lastTotal = escaped, total
+            log("ESCAPE escaped=%d total=%d", escaped, total)
+        end
+        ExecuteInGameThreadWithDelay(ESCAPE_SAMPLE_MS, poll)
+    end
+    ExecuteInGameThreadWithDelay(ESCAPE_SAMPLE_MS, poll)
+end
+
 RegisterInitGameStatePostHook(function(context)
     local host = activeHost
     if not host then return end
@@ -78,6 +134,7 @@ RegisterInitGameStatePostHook(function(context)
         session.MaxPlayers = maxPlayers
         log("GameSession.MaxPlayers=%d", session.MaxPlayers)
     end
+    startEscapeDiagnostics(host, mode.GameState)
 end)
 
 RegisterKeyBind(Key.F8, function()
