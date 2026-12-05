@@ -23,8 +23,10 @@ end
 
 local UEHelpers = require("UEHelpers")
 local MAIN_MENU = "/Game/Maps/MainMenu."
+local CREATE_LOBBY = "/Game/BP/Online/BP_OnlineManager.BP_OnlineManager_C:CreateLobby"
+local HOST_TIMEOUT_MS = 30000
 local activeHost
-local nextRequestAt = 0
+local lobbyHookRegistered = false
 
 local function valid(object)
     return object ~= nil and object:IsValid()
@@ -34,23 +36,42 @@ local function isMainMenu(object)
     return object:GetFullName():find(MAIN_MENU, 1, true) ~= nil
 end
 
-local function clearHost()
-    local host = activeHost
+local function clearHost(host)
+    if activeHost ~= host then return end
     activeHost = nil
     if valid(host.instance) and host.instance.MaxPlayers == maxPlayers then
         host.instance.MaxPlayers = host.previousLimit
     end
 end
 
+local function logLobbyCapacity(_, capacity)
+    local host = activeHost
+    if not host or host.confirmed then return end
+
+    local actual = capacity:get()
+    if actual == maxPlayers then
+        log("CreateLobby(MaxPlayers=%d)", actual)
+    else
+        log("CreateLobby(MaxPlayers=%s); requested %d", tostring(actual), maxPlayers)
+    end
+end
+
 RegisterInitGameStatePostHook(function(context)
-    if not activeHost then return end
+    local host = activeHost
+    if not host then return end
 
     -- UE4SS passes the authoritative AGameModeBase, not the GameState.
     local mode = context:get()
     if isMainMenu(mode) then
-        clearHost()
+        clearHost(host)
         return
     end
+
+    if UEHelpers.GetKismetSystemLibrary():IsStandalone(mode) then
+        clearHost(host)
+        return
+    end
+    host.confirmed = true
 
     local session = mode.GameSession
     if valid(session) and session.MaxPlayers ~= maxPlayers then
@@ -61,8 +82,7 @@ end)
 
 RegisterKeyBind(Key.F8, function()
     ExecuteInGameThread(function()
-        local now = os.time()
-        if now < nextRequestAt then return end
+        if activeHost then return end
 
         local world = UEHelpers.GetWorld()
         if not valid(world) or not isMainMenu(world) then
@@ -78,21 +98,31 @@ RegisterKeyBind(Key.F8, function()
             return
         end
 
-        -- Keep the previous value if an earlier asynchronous request failed and left us here.
-        if not activeHost then
-            activeHost = { instance = instance, previousLimit = previousLimit }
+        if not lobbyHookRegistered then
+            local registered, hookError = pcall(RegisterHook, CREATE_LOBBY, logLobbyCapacity)
+            lobbyHookRegistered = registered
+            if not registered then
+                log("Cannot observe CreateLobby capacity: %s", tostring(hookError))
+            end
         end
+
+        local host = { instance = instance, previousLimit = previousLimit }
+        activeHost = host
         local sent, requestError = pcall(function()
+            ExecuteInGameThreadWithDelay(HOST_TIMEOUT_MS, function()
+                if activeHost ~= host or host.confirmed then return end
+                clearHost(host)
+                log("Lobby request timed out after %d seconds; restored original limit.", HOST_TIMEOUT_MS // 1000)
+            end)
             instance.MaxPlayers = maxPlayers
             menu:ServerSettingsCompleted_Event(maxPlayers, true)
         end)
         if not sent then
-            clearHost()
+            clearHost(host)
             log("Lobby request failed: %s", tostring(requestError))
             return
         end
 
-        nextRequestAt = now + 5
         log("Requested lobby: MaxPlayers=%d", maxPlayers)
     end)
 end)

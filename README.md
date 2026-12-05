@@ -13,9 +13,10 @@
 
 ## 自测
 
-- 先设 `MaxPlayers = 5`。查看 `UE4SS.log` 的 `[DumpsterMultiplayer]` 日志确认请求值；这不是建房成功的证明。再看游戏 `OnlineDebug.log` 的 `pub` 和 `MaxPlayers_s`（如果当前构建有输出），确认会话发布值。
+- 先设 `MaxPlayers = 5`。在 `UE4SS.log` 中看 `[DumpsterMultiplayer] CreateLobby(MaxPlayers=...)`，这是游戏实际传给建房函数的人数；如果和请求值不同，日志会同时打印两者。确认 Steam/EOS 对外公布的值仍要看游戏 `OnlineDebug.log` 的 `pub` 和 `MaxPlayers_s`（如果当前构建有输出）。
 - 用原版客户端验证第 5 人是否能加入、满员后是否拒绝额外玩家，并一起跑一局，检查出生、任务、撤离、结算和返回大厅。高于 5 人按需逐步增加，实际性能以房主和队友实测为准。
 - **250 只是 [Steam 大厅 API](https://partner.steamgames.com/doc/api/ISteamMatchmaking#CreateLobby) 的上限**，不代表游戏或 EOS 能接受同样的人数。本 Mod 不修改任务数据、出生点或结算界面；这些内容可能仍按 4 人设计。
+- 建房请求发出后，如果 30 秒内没有进入联机房主地图，Mod 会恢复原上限并允许重试。超时只清理 Mod 状态，不会取消 Steam/EOS 已经收到的请求。
 
 ## 开发
 
