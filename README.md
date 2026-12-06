@@ -15,7 +15,7 @@
 
 - 先设 `MaxPlayers = 5`。在 `UE4SS.log` 中看 `[DumpsterMultiplayer] CreateLobby(MaxPlayers=...)`，这是游戏实际传给建房函数的人数；如果和请求值不同，日志会同时打印两者。确认 Steam/EOS 对外公布的值仍要看游戏 `OnlineDebug.log` 的 `pub` 和 `MaxPlayers_s`（如果当前构建有输出）。
 - 用原版客户端验证第 5 人是否能加入、满员后是否拒绝额外玩家，并一起跑一局，检查出生、任务、撤离、结算和返回大厅。高于 5 人按需逐步增加，实际性能以房主和队友实测为准。
-- 房主的 `UE4SS.log` 会记录撤离人数变化（`ESCAPE escaped=… total=…`）和胜利事件发生后的快照（`SETTLEMENT event=win player_states=… escaped=… total=…`）。`player_states` 是服务端玩家状态数组的长度；其余两项是游戏撤离函数返回的已撤离和总人数。它们不代表结算面板行数、战绩写入或失败结算。
+- 房主的 `UE4SS.log` 会在胜利事件后记录 `SETTLEMENT event=win player_states=…`，数值是服务端玩家状态数组的长度，不代表已撤离人数、结算面板行数、战绩写入或失败结算。
 - **联机方式诊断：**房主和加入者都安装 Mod，进同一关后各按一次 **F7**。在各自的 `UE4SS.log` 查找 `[DumpsterMultiplayer] NET`。房主 `NM_ListenServer`、加入者 `NM_Client` 表示对局由房主进程运行；`driver` 是当前关卡实际使用的驱动类。若有 `eos_p2p_sockets`，它只表示驱动的 P2P socket 设置；`route=unknown` 表示此日志不能区分直连与中继。加装客户端 Mod 只为采集日志，不是加入房间的要求。
 - **250 只是 [Steam 大厅 API](https://partner.steamgames.com/doc/api/ISteamMatchmaking#CreateLobby) 的上限**，不代表游戏或 EOS 能接受同样的人数。本 Mod 不修改任务数据、出生点或结算界面；这些内容可能仍按 4 人设计。
 - 建房请求发出后，如果 30 秒内没有进入联机房主地图，Mod 会恢复原上限并允许重试。超时只清理 Mod 状态，不会取消 Steam/EOS 已经收到的请求。
