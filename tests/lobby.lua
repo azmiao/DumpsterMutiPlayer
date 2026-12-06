@@ -11,7 +11,6 @@ end
 
 local function boot(configText)
     local game = { requests = {}, log = {}, timers = {} }
-    game.escapeTimers = {}
     game.world = object(mainMenu)
     game.instance = { IsValid = function() return true end, MaxPlayers = 4 }
     game.menu = {
@@ -71,12 +70,8 @@ local function boot(configText)
         end,
         ExecuteInGameThread = function(fn) fn() end,
         ExecuteInGameThreadWithDelay = function(delay, fn)
-            if delay == 2000 then
-                table.insert(game.escapeTimers, fn)
-            else
-                assert(delay == 30000)
-                table.insert(game.timers, fn)
-            end
+            assert(delay == 30000, "hosting must not schedule native escape progress queries")
+            table.insert(game.timers, fn)
         end,
         RegisterInitGameStatePostHook = function(fn) game.init = fn end,
         print = function(message) table.insert(game.log, message) end,
@@ -161,44 +156,27 @@ assert(retry.instance.MaxPlayers == 16 and initializeMap(retry, mission) == 16, 
 local diagnostics = boot()
 local state = object(mission)
 state.PlayerArray = { true, true, true, true, true }
-state.escaped = 0
-state.QueryEscapeProgress = function(self, escaped, total)
-    escaped.EscapedPlayers = self.escaped
-    if not self.missingTotal then total.TotalPlayers = #self.PlayerArray end
-end
-
-initializeMap(diagnostics, mission, false, state)
-assert(#diagnostics.escapeTimers == 0, "ordinary gameplay must not start diagnostics")
+local queried = false
+state.QueryEscapeProgress = function() queried = true end
 diagnostics.host()
 initializeMap(diagnostics, mission, false, state)
-diagnostics.escapeTimers[1]()
-assert(logged(diagnostics, "ESCAPE escaped=0 total=5"), "zero escaped and the fifth player must be reported")
-local logCount = #diagnostics.log
-diagnostics.escapeTimers[2]()
-assert(#diagnostics.log == logCount, "unchanged counts must not repeat")
-state.escaped = 3
-diagnostics.escapeTimers[3]()
-assert(logged(diagnostics, "ESCAPE escaped=3 total=5"), "progress after an escape must be reported")
 diagnostics.win({ get = function() return object(mission) end })
 assert(not logged(diagnostics, "SETTLEMENT"), "another game state must not log this host's settlement")
-state.escaped = 4
 diagnostics.win({ get = function() return state end })
-assert(logged(diagnostics, "SETTLEMENT event=win player_states=5 escaped=4 total=5"), "win logs must use fresh counts, not the last poll")
-diagnostics.escapeTimers[4]()
-assert(#diagnostics.escapeTimers == 4, "polling must stop after settlement")
-
-initializeMap(diagnostics, mission, false, state)
-diagnostics.escapeTimers[5]()
-state.missingTotal = true
+assert(logged(diagnostics, "SETTLEMENT event=win player_states=5"), "win must report the current player-state count")
+assert(not queried, "win must not invoke the native escape progress query")
+state.PlayerArray[6] = true
 diagnostics.win({ get = function() return state end })
-assert(logged(diagnostics, "SETTLEMENT event=win player_states=5 escaped=unknown total=unknown"), "missing output must not reuse stale counts")
-initializeMap(diagnostics, mission, false, state)
+assert(not logged(diagnostics, "player_states=6"), "the same round must not report two settlements")
+local nextState = object(mission)
+nextState.PlayerArray = { true, true }
+initializeMap(diagnostics, mission, false, nextState)
+diagnostics.win({ get = function() return nextState end })
+assert(logged(diagnostics, "SETTLEMENT event=win player_states=2"), "another round must report its own settlement")
 initializeMap(diagnostics, mainMenu)
-local timerCount = #diagnostics.escapeTimers
-state.missingTotal = false
-state.escaped = 5
-diagnostics.escapeTimers[timerCount]()
-assert(#diagnostics.escapeTimers == timerCount and not logged(diagnostics, "ESCAPE escaped=5"), "travel must invalidate old samples")
+nextState.PlayerArray[3] = true
+diagnostics.win({ get = function() return nextState end })
+assert(not logged(diagnostics, "player_states=3"), "returning to the menu must discard the old round")
 
 local network = boot()
 network.world = nil
@@ -230,4 +208,4 @@ network.world.NetDriver.bIsUsingP2PSockets = false
 network.inspectNetwork()
 assert(logged(network, "NET mode=NM_DedicatedServer driver=" .. eos .. " eos_p2p_sockets=false route=unknown"), "dedicated mode and an explicit false socket setting must be preserved")
 
-print("Lobby, escape, settlement and network topology regressions: PASS")
+print("Lobby, settlement and network topology regressions: PASS")
